@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <title>Universal AI Super Interface</title>
+
+  <!-- Tailwind CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            bgLight: '#f7f8fa',
+            bgDark: '#0f172a'
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- Markdown -->
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+</head>
+
+<body class="min-h-screen flex bg-bgLight dark:bg-bgDark text-gray-900 dark:text-gray-100">
+
+<!-- Loader -->
+<div id="app-loader" class="fixed inset-0 flex items-center justify-center bg-white dark:bg-black z-50">
+  <div class="animate-pulse text-lg">Loading App…</div>
+</div>
+
+<!-- Mobile Overlay -->
+<div id="mobile-overlay" class="fixed inset-0 bg-black/40 hidden z-30"></div>
+
+<!-- Sidebar -->
+<aside id="sidebar"
+  class="fixed md:static z-40 left-0 top-0 h-full w-72 bg-white dark:bg-slate-900 border-r border-gray-200 dark:border-slate-700
+         transform -translate-x-full md:translate-x-0 transition-transform duration-300 flex flex-col">
+
+  <div class="p-4 flex justify-between items-center border-b dark:border-slate-700">
+    <span class="font-semibold">Chats</span>
+    <button id="newChatBtn" class="text-sm px-2 py-1 rounded bg-blue-500 text-white">New</button>
+  </div>
+
+  <div id="chatList" class="flex-1 overflow-y-auto p-2 space-y-1"></div>
+
+  <div class="p-3 border-t dark:border-slate-700 space-y-2">
+    <button id="settingsBtn" class="w-full text-sm p-2 rounded bg-gray-100 dark:bg-slate-800">Settings</button>
+    <button id="devBtn" class="w-full text-sm p-2 rounded bg-gray-100 dark:bg-slate-800">Developer</button>
+  </div>
+</aside>
+
+<!-- Main -->
+<main class="flex-1 flex flex-col min-h-screen md:ml-72">
+
+  <!-- Top Bar -->
+  <header class="p-3 flex items-center justify-between border-b dark:border-slate-700">
+    <button id="menuBtn" class="md:hidden">☰</button>
+    <span id="chatTitle" class="font-medium truncate">New Chat</span>
+    <button id="darkToggle">🌙</button>
+  </header>
+
+  <!-- Messages -->
+  <section id="messages" class="flex-1 overflow-y-auto p-4 space-y-4"></section>
+
+  <!-- Input -->
+  <footer class="sticky bottom-0 p-3 bg-white dark:bg-slate-900 border-t dark:border-slate-700">
+    <div class="flex items-end gap-2">
+      <textarea id="userInput" rows="1"
+        class="flex-1 resize-none p-2 rounded border dark:bg-slate-800"
+        placeholder="Type your message…"></textarea>
+      <button id="sendBtn" class="px-4 py-2 bg-blue-500 text-white rounded">Send</button>
+    </div>
+  </footer>
+
+</main>
+
+<!-- Settings Modal -->
+<div id="settingsModal" class="fixed inset-0 hidden z-50 items-center justify-center bg-black/50">
+  <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded p-4 space-y-3">
+    <h2 class="font-semibold text-lg">Settings</h2>
+
+    <label class="block text-sm">OpenRouter API Key</label>
+    <input id="apiKeyInput" type="password" class="w-full p-2 rounded border dark:bg-slate-800"/>
+
+    <label class="block text-sm">Model</label>
+    <input id="modelInput" class="w-full p-2 rounded border dark:bg-slate-800"
+      value="deepseek/deepseek-r1:free"/>
+
+    <label class="block text-sm">System Prompt</label>
+    <textarea id="systemPromptInput" rows="3"
+      class="w-full p-2 rounded border dark:bg-slate-800"></textarea>
+
+    <div class="flex justify-end gap-2">
+      <button id="closeSettings" class="px-3 py-1">Cancel</button>
+      <button id="saveSettings" class="px-3 py-1 bg-blue-500 text-white rounded">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Developer Modal -->
+<div id="devModal" class="fixed inset-0 hidden z-50 items-center justify-center bg-black/50">
+  <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded p-4 space-y-3">
+    <h2 class="font-semibold">Developer Panel</h2>
+    <input id="devPass" type="password" placeholder="Master Password"
+      class="w-full p-2 rounded border dark:bg-slate-800"/>
+    <button id="devUnlock" class="w-full bg-red-500 text-white p-2 rounded">Unlock</button>
+    <div id="devControls" class="hidden space-y-2">
+      <label class="text-sm">Model A</label>
+      <input id="modelA" class="w-full p-2 rounded border dark:bg-slate-800"/>
+      <label class="text-sm">Model B</label>
+      <input id="modelB" class="w-full p-2 rounded border dark:bg-slate-800"/>
+      <label class="flex items-center gap-2">
+        <input type="checkbox" id="dualMode"/> Dual Model Mode
+      </label>
+    </div>
+  </div>
+</div>
+
+<script>
+/* =======================
+   SAFE INITIALIZATION
+======================= */
+(function () {
+  const qs = id => document.getElementById(id);
+  const state = {
+    chats: JSON.parse(localStorage.getItem('chats') || '[]'),
+    currentChat: null,
+    apiKey: localStorage.getItem('apiKey') || '',
+    model: localStorage.getItem('model') || 'deepseek/deepseek-r1:free',
+    systemPrompt: localStorage.getItem('systemPrompt') || '',
+    dark: localStorage.getItem('dark') === 'true'
+  };
+
+  /* Theme */
+  if (state.dark) document.documentElement.classList.add('dark');
+
+  /* Loader */
+  window.addEventListener('load', () => qs('app-loader').style.display = 'none');
+
+  /* Sidebar */
+  const sidebar = qs('sidebar');
+  const overlay = qs('mobile-overlay');
+  qs('menuBtn').onclick = () => {
+    sidebar.classList.toggle('-translate-x-full');
+    overlay.classList.toggle('hidden');
+  };
+  overlay.onclick = () => {
+    sidebar.classList.add('-translate-x-full');
+    overlay.classList.add('hidden');
+  };
+
+  /* Dark toggle */
+  qs('darkToggle').onclick = () => {
+    state.dark = !state.dark;
+    document.documentElement.classList.toggle('dark');
+    localStorage.setItem('dark', state.dark);
+  };
+
+  /* Chat Helpers */
+  function saveChats() {
+    localStorage.setItem('chats', JSON.stringify(state.chats));
+  }
+
+  function newChat() {
+    const chat = {
+      id: Date.now(),
+      title: 'New Chat',
+      messages: []
+    };
+    state.chats.unshift(chat);
+    state.currentChat = chat;
+    saveChats();
+    renderChats();
+    renderMessages();
+  }
+
+  function renderChats() {
+    const list = qs('chatList');
+    list.innerHTML = '';
+    state.chats.forEach(chat => {
+      const btn = document.createElement('button');
+      btn.className = 'w-full text-left p-2 rounded hover:bg-gray-100 dark:hover:bg-slate-800';
+      btn.textContent = chat.title;
+      btn.onclick = () => {
+        state.currentChat = chat;
+        renderMessages();
+        qs('chatTitle').textContent = chat.title;
+      };
+      list.appendChild(btn);
+    });
+  }
+
+  function renderMessages() {
+    const box = qs('messages');
+    box.innerHTML = '';
+    if (!state.currentChat) return;
+    state.currentChat.messages.forEach(m => {
+      const div = document.createElement('div');
+      div.className = m.role === 'user' ? 'text-right' : 'text-left';
+      div.innerHTML = `
+        <div class="inline-block max-w-[85%] p-3 rounded
+          ${m.role === 'user' ? 'bg-blue-500 text-white' : 'bg-gray-100 dark:bg-slate-800'}">
+          ${marked.parse(m.content)}
+        </div>`;
+      box.appendChild(div);
+    });
+    box.scrollTop = box.scrollHeight;
+  }
+
+  /* Send Message with REAL STREAMING */
+  async function sendMessage(text) {
+    if (!state.apiKey) {
+      alert('API key missing');
+      return;
+    }
+    if (!state.currentChat) newChat();
+
+    state.currentChat.messages.push({ role: 'user', content: text });
+    const aiMsg = { role: 'assistant', content: '' };
+    state.currentChat.messages.push(aiMsg);
+    renderMessages();
+
+    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Authorization': 'Bearer ' + state.apiKey,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: state.model,
+        stream: true,
+        messages: [
+          ...(state.systemPrompt ? [{ role: 'system', content: state.systemPrompt }] : []),
+          ...state.currentChat.messages.filter(m => m.role !== 'assistant' || m === aiMsg)
+        ]
+      })
+    });
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      const chunk = decoder.decode(value);
+      chunk.split('\n').forEach(line => {
+        if (line.startsWith('data:')) {
+          const json = line.replace('data:', '').trim();
+          if (json === '[DONE]') return;
+          try {
+            const delta = JSON.parse(json).choices[0].delta?.content;
+            if (delta) {
+              aiMsg.content += delta;
+              renderMessages();
+            }
+          } catch {}
+        }
+      });
+    }
+    saveChats();
+  }
+
+  /* Input */
+  qs('sendBtn').onclick = () => {
+    const input = qs('userInput');
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = '';
+    sendMessage(text);
+  };
+
+  /* Settings */
+  qs('settingsBtn').onclick = () => {
+    qs('settingsModal').classList.remove('hidden');
+    qs('apiKeyInput').value = state.apiKey;
+    qs('modelInput').value = state.model;
+    qs('systemPromptInput').value = state.systemPrompt;
+  };
+  qs('closeSettings').onclick = () => qs('settingsModal').classList.add('hidden');
+  qs('saveSettings').onclick = () => {
+    state.apiKey = qs('apiKeyInput').value.trim();
+    state.model = qs('modelInput').value.trim();
+    state.systemPrompt = qs('systemPromptInput').value;
+    localStorage.setItem('apiKey', state.apiKey);
+    localStorage.setItem('model', state.model);
+    localStorage.setItem('systemPrompt', state.systemPrompt);
+    qs('settingsModal').classList.add('hidden');
+  };
+
+  /* Developer */
+  qs('devBtn').onclick = () => qs('devModal').classList.remove('hidden');
+  qs('devUnlock').onclick = () => {
+    if (qs('devPass').value === 'OWNER123') {
+      qs('devControls').classList.remove('hidden');
+    }
+  };
+
+  /* Init */
+  if (state.chats.length) {
+    state.currentChat = state.chats[0];
+    qs('chatTitle').textContent = state.currentChat.title;
+  }
+  renderChats();
+  renderMessages();
+})();
+</script>
+</body>
+</html>
